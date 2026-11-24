@@ -44,6 +44,9 @@ class HybridLinker:
         *,
         bm25_min_score: float,
         embedding_min_similarity: float,
+        use_bm25: bool = True,
+        use_embedding: bool = True,
+        expand_parents: bool = True,
     ) -> None:
         if bm25_min_score < 0 or not 0 <= embedding_min_similarity <= 1:
             raise ValueError("Invalid linker thresholds")
@@ -51,6 +54,9 @@ class HybridLinker:
         self.encoder = encoder
         self.bm25_min_score = bm25_min_score
         self.embedding_min_similarity = embedding_min_similarity
+        self.use_bm25 = use_bm25
+        self.use_embedding = use_embedding
+        self.expand_parents = expand_parents
 
     def link(self, entity: Entity) -> LinkedMention:
         if entity.id is not None:
@@ -63,10 +69,10 @@ class HybridLinker:
             if normalized in {normalize_alias(term) for term in (entry.name_vi, *entry.aliases_vi)}
         ]
         method = "alias"
-        if len(matches) != 1:
+        if len(matches) != 1 and self.use_bm25:
             matches = self._bm25(normalized, entries)
             method = "bm25"
-        if len(matches) != 1:
+        if len(matches) != 1 and self.use_embedding:
             matches = self._embedding(normalized, entries)
             method = "embedding"
         if len(matches) != 1:
@@ -77,7 +83,7 @@ class HybridLinker:
         matched = matches[0]
         linked = entity.model_copy(update={"id": matched.id})
         parents = ()
-        if entity.type == EntityType.SYMPTOM:
+        if entity.type == EntityType.SYMPTOM and self.expand_parents:
             shortest: dict[str, int] = {}
             for parent_id, hops in self.catalog.parents(matched.id):
                 if parent_id != matched.id and 1 <= hops <= 2:

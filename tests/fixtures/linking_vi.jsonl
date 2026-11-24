@@ -1,0 +1,15 @@
+{"text":"ho khan","type":"symptom","gold_id":"HP:0031246","parent_id":"HP:0012735"}
+{"text":"khạc ra máu","type":"symptom","gold_id":"HP:0002105","parent_id":"HP:0012735"}
+{"text":"ho dai dẳng","type":"symptom","gold_id":"HP:0025425","parent_id":"HP:0012735"}
+{"text":"ho có đờm","type":"symptom","gold_id":"HP:0031245","parent_id":"HP:0012735"}
+{"text":"khạc đờm mủ","type":"symptom","gold_id":"HP:0025427","parent_id":"HP:0031245"}
+{"text":"cơn ngừng thở","type":"symptom","gold_id":"HP:0002104"}
+{"text":"thở dồn dập","type":"symptom","gold_id":"HP:0002789"}
+{"text":"tiếng thở lạ","type":"symptom","gold_id":"HP:0030829"}
+{"text":"khạc máu","type":"symptom","gold_id":"HP:0002105","parent_id":"HP:0012735"}
+{"text":"cơn ho rất khô","type":"symptom","gold_id":"HP:0031246","parent_id":"HP:0012735"}
+{"text":"ngộp","type":"symptom","gold_id":"HP:0002094"}
+{"text":"hút thuốc","type":"risk","gold_id":"RF:smoking"}
+{"text":"CRP","type":"lab","gold_id":"LOINC:1988-5"}
+{"text":"tôi bị đau đầu và đau bụng","type":"symptom","gold_id":null}
+{"text":"mã lỗi máy in","type":"symptom","gold_id":null}
