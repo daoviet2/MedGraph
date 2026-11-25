@@ -33,6 +33,7 @@ from medgraph.models.graph_records import (
     SupersededByEdge,
     SymptomRecord,
 )
+from medgraph.models.ranking import DiseaseEvidence, RiskEvidence, SymptomEvidence
 from medgraph.models.report import GraphHealthSnapshot, NamedCount
 from medgraph.models.schemas import EntityType
 
@@ -190,6 +191,53 @@ class Neo4jGraphRepository:
             with self.driver.session() as session:
                 rows = list(session.run(query, symptom_id=symptom_id))
         return [(row["id"], row["hops"]) for row in rows]
+
+    def ranking_evidence(self, tx: Transaction | None = None) -> list[DiseaseEvidence]:
+        """Lấy đủ cạnh trước khi ranker tính phạt và chọn hai danh sách."""
+        query = """
+        MATCH (d:Disease)
+        WHERE d.review_status = 'approved'
+        CALL {
+            WITH d
+            OPTIONAL MATCH (s:Symptom)-[r:INDICATES]->(d)
+            RETURN collect(CASE WHEN r IS NULL THEN null ELSE {
+                symptom_id: s.id, idf: coalesce(s.idf, 0.0),
+                weight: r.weight, confidence: r.confidence,
+                provenance: r.provenance, source_id: r.source_id,
+                is_cardinal: coalesce(r.is_cardinal, false)
+            } END) AS symptoms
+        }
+        CALL {
+            WITH d
+            OPTIONAL MATCH (d)-[r:HAS_RISK_FACTOR]->(rf:RiskFactor)
+            RETURN collect(CASE WHEN r IS NULL THEN null ELSE {
+                risk_id: rf.id, weight: r.weight, confidence: r.confidence,
+                provenance: r.provenance, source_id: r.source_id
+            } END) AS risks
+        }
+        RETURN d.id AS disease_id, d.name_vi AS name_vi,
+               d.danger_level AS danger_level, d.cant_miss AS cant_miss,
+               symptoms, risks
+        ORDER BY disease_id
+        """
+        if tx is not None:
+            rows = list(tx.run(query))
+        else:
+            with self.driver.session() as session:
+                rows = list(session.run(query))
+        return [
+            DiseaseEvidence(
+                disease_id=row["disease_id"],
+                name_vi=row["name_vi"],
+                danger_level=row["danger_level"],
+                cant_miss=row["cant_miss"],
+                symptoms=tuple(
+                    SymptomEvidence.model_validate(item) for item in row["symptoms"] if item
+                ),
+                risks=tuple(RiskEvidence.model_validate(item) for item in row["risks"] if item),
+            )
+            for row in rows
+        ]
 
     # -------------------------------------------------------------------------
     # Node Upserts (MERGE theo id, SET cập nhật thuộc tính)

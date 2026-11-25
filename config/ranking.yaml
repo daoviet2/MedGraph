@@ -2,3 +2,13 @@ linker:
   bm25_min_score: 0.5
   embedding_min_similarity: 0.78
   embedding_model: BAAI/bge-m3
+ranking:
+  alpha: 1.0
+  beta: 1.0
+  gamma: 1.0
+  decay: 0.7
+  auto_extracted_confidence: 0.5
+  missing_cardinal_penalty: 0.2
+  negated_cardinal_penalty: 0.4
+  tau_min: 0.1
+  top_k: 5
