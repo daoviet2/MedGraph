@@ -1,0 +1,22 @@
+[
+  {
+    "relationship": "INDICATES",
+    "from_id": "HP:0001954",
+    "to_id": "ICD10:J18.9",
+    "source_id": "SRC:BYT_PNEUMONIA_2020",
+    "decision": "approved",
+    "reviewer": "user",
+    "reviewed_on": "2026-11-26",
+    "reviewer_note": "Người dùng xác nhận duyệt cả hai bản nháp trong chat; không hàm ý kiểm định lâm sàng."
+  },
+  {
+    "relationship": "INDICATES",
+    "from_id": "HP:0031245",
+    "to_id": "ICD10:J18.9",
+    "source_id": "SRC:BYT_PNEUMONIA_2020",
+    "decision": "approved",
+    "reviewer": "user",
+    "reviewed_on": "2026-11-26",
+    "reviewer_note": "Người dùng xác nhận duyệt cả hai bản nháp trong chat; không hàm ý kiểm định lâm sàng."
+  }
+]
