@@ -1,0 +1,23 @@
+{
+  "alias_consensus": 0,
+  "alias_disagreements": [
+    "HP:0012735/con ho",
+    "HP:0012735/ho keo dai",
+    "HP:0012735/ho sac sua",
+    "HP:0012735/ho tung con",
+    "HP:0031246/ho khan tieng",
+    "HP:0031246/ho kho",
+    "HP:0031246/ho kho keo dai",
+    "HP:0031246/ho khong dom"
+  ],
+  "alias_proposals_a": 4,
+  "alias_proposals_b": 4,
+  "edge_consensus": 2,
+  "edge_disagreements": [],
+  "edge_proposals_a": 2,
+  "edge_proposals_b": 2,
+  "errors": [],
+  "invalid_proposals": [],
+  "model_a": "DeepSeek-V4-Flash",
+  "model_b": "gpt-oss-120b"
+}

@@ -1,0 +1,24 @@
+[
+  {
+    "from_id": "HP:0001954",
+    "model_a": "DeepSeek-V4-Flash",
+    "model_b": "gpt-oss-120b",
+    "prompt_version": "v1",
+    "provenance": "auto_extracted",
+    "relationship": "INDICATES",
+    "review_status": "pending",
+    "source_id": "SRC:BYT_PNEUMONIA_2020",
+    "to_id": "ICD10:J18.9"
+  },
+  {
+    "from_id": "HP:0031245",
+    "model_a": "DeepSeek-V4-Flash",
+    "model_b": "gpt-oss-120b",
+    "prompt_version": "v1",
+    "provenance": "auto_extracted",
+    "relationship": "INDICATES",
+    "review_status": "pending",
+    "source_id": "SRC:BYT_PNEUMONIA_2020",
+    "to_id": "ICD10:J18.9"
+  }
+]
