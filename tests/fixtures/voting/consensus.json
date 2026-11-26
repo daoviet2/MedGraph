@@ -1,0 +1,6 @@
+{
+  "alias_a": {"aliases": [{"entity_id": "HP:1", "alias": "Thở rít"}, {"entity_id": "HP:1", "alias": "khó thở"}]},
+  "alias_b": {"aliases": [{"entity_id": "HP:1", "alias": "tho rit"}, {"entity_id": "HP:1", "alias": "thở hổn hển"}]},
+  "edge_a": {"edges": [{"relationship": "INDICATES", "from_id": "HP:1", "to_id": "ICD:1", "source_id": "SRC:TEST"}]},
+  "edge_b": {"edges": [{"relationship": "INDICATES", "from_id": "HP:1", "to_id": "ICD:1", "source_id": "SRC:TEST"}]}
+}
