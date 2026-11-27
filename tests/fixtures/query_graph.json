@@ -1,0 +1,39 @@
+{
+  "entries": [
+    {"id": "HP:0012735", "type": "symptom", "name_vi": "Ho", "aliases_vi": ["ho hắng"]},
+    {"id": "HP:0031246", "type": "symptom", "name_vi": "Ho khan", "aliases_vi": ["ho rát cổ"]},
+    {"id": "HP:0031245", "type": "symptom", "name_vi": "Ho có đờm", "aliases_vi": ["ho khạc đờm"]},
+    {"id": "HP:0001954", "type": "symptom", "name_vi": "Sốt cao liên tục", "aliases_vi": ["sốt cao trên 39 độ"]},
+    {"id": "HP:0002094", "type": "symptom", "name_vi": "Khó thở", "aliases_vi": ["hụt hơi"]},
+    {"id": "LOINC:48421-2", "type": "lab", "name_vi": "Đo độ bão hòa oxy mao mạch qua da (SpO2)", "aliases_vi": ["SpO₂", "SpO2"]}
+  ],
+  "parents": [
+    {"child_id": "HP:0031246", "parent_id": "HP:0012735", "hops": 1},
+    {"child_id": "HP:0031245", "parent_id": "HP:0012735", "hops": 1}
+  ],
+  "vectors": [
+    {"text": "Ho", "values": [0.0, 1.0]},
+    {"text": "Ho khan", "values": [0.0, 1.0]},
+    {"text": "Ho có đờm", "values": [0.0, 1.0]},
+    {"text": "Sốt cao liên tục", "values": [0.0, 1.0]},
+    {"text": "Khó thở", "values": [1.0, 0.0]},
+    {"text": "SpO₂", "values": [0.0, 1.0]},
+    {"text": "thiếu không khí", "values": [1.0, 0.0]}
+  ],
+  "evidence": [
+    {
+      "disease_id": "ICD10:J18.9", "name_vi": "Viêm phổi", "danger_level": 2, "cant_miss": true,
+      "symptoms": [
+        {"symptom_id": "HP:0031245", "weight": 0.85, "idf": 1.0, "is_cardinal": true, "confidence": 1.0, "provenance": "curated", "source_id": "SRC:BYT_PNEUMONIA_2020"},
+        {"symptom_id": "HP:0001954", "weight": 0.85, "idf": 1.0, "is_cardinal": true, "confidence": 1.0, "provenance": "curated", "source_id": "SRC:BYT_PNEUMONIA_2020"},
+        {"symptom_id": "HP:0002094", "weight": 0.75, "idf": 1.0, "is_cardinal": false, "confidence": 0.95, "provenance": "curated", "source_id": "SRC:BYT_PNEUMONIA_2020"}
+      ], "risks": []
+    },
+    {
+      "disease_id": "ICD10:J20.9", "name_vi": "Viêm phế quản cấp", "danger_level": 1, "cant_miss": false,
+      "symptoms": [
+        {"symptom_id": "HP:0012735", "weight": 0.95, "idf": 1.0, "is_cardinal": true, "confidence": 1.0, "provenance": "curated", "source_id": "SRC:MEDLINEPLUS"}
+      ], "risks": []
+    }
+  ]
+}
