@@ -9,6 +9,13 @@ from medgraph.rag.chunker import (
     compute_content_hash,
     parse_markdown_front_matter,
 )
+from medgraph.rag.retriever import (
+    BM25ChunkStrategy,
+    EmbeddingChunkStrategy,
+    HybridEvidenceRetriever,
+    RetrievalStrategy,
+    TextEncoder,
+)
 from medgraph.rag.store import (
     ChunkIntegrityError,
     ChunkRepository,
@@ -18,14 +25,19 @@ from medgraph.rag.store import (
 from medgraph.rag.validity import is_chunk_valid, is_source_active, is_source_record_valid
 
 __all__ = [
+    "BM25ChunkStrategy",
     "ChunkIntegrityError",
     "ChunkRepository",
     "ChunkingError",
+    "EmbeddingChunkStrategy",
+    "HybridEvidenceRetriever",
     "InMemoryChunkStore",
     "JsonlChunkStore",
     "MissingSectionError",
     "MissingSourceError",
+    "RetrievalStrategy",
     "SectionChunker",
+    "TextEncoder",
     "compute_chunk_id",
     "compute_content_hash",
     "is_chunk_valid",

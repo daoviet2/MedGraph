@@ -80,3 +80,20 @@ class IngestStats(BaseModel):
     total_chunks: int = Field(ge=0)
     inserted: int = Field(ge=0)
     unchanged: int = Field(ge=0)
+
+
+class RetrievedChunk(BaseModel):
+    """Kết quả truy xuất bằng chứng kèm điểm từng nhánh và điểm hợp nhất."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    chunk: DocumentChunk
+    score: float = Field(ge=0.0, description="Điểm hợp nhất RRF")
+    bm25_score: float | None = Field(default=None, description="Điểm BM25 nếu nhánh BM25 khớp")
+    embedding_score: float | None = Field(
+        default=None, description="Cosine similarity nếu nhánh embedding khớp"
+    )
+    bm25_rank: int | None = Field(default=None, ge=1, description="Thứ hạng (1-based) ở nhánh BM25")
+    embedding_rank: int | None = Field(
+        default=None, ge=1, description="Thứ hạng (1-based) ở nhánh embedding"
+    )
