@@ -1,0 +1,82 @@
+"""Hợp đồng dữ liệu cho kho bằng chứng RAG (Value Objects bất biến)."""
+
+import unicodedata
+from datetime import date
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+
+def _normalize_nfc(value: str) -> str:
+    return unicodedata.normalize("NFC", value)
+
+
+class DocumentChunk(BaseModel):
+    """Một đoạn văn bản bằng chứng nằm trong đúng một mục của tài liệu nguồn."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    chunk_id: str = Field(min_length=1, description="Định danh ổn định gắn với nội dung chunk")
+    text: str = Field(min_length=1, description="Văn bản gốc (chuẩn hóa NFC)")
+    source_id: str = Field(pattern=r"^SRC:", description="Mã nguồn có trong sources.csv")
+    year: int = Field(ge=1900, le=2100, description="Năm ban hành nguồn")
+    section: str = Field(min_length=1, description="Tên mục chứa đoạn văn")
+    section_path: tuple[str, ...] = Field(
+        default=(),
+        description="Đường dẫn phân cấp các mục từ cấp cao tới mục hiện tại",
+    )
+    chunk_index: int = Field(ge=0, description="Thứ tự chunk trong mục")
+    effective_from: date = Field(description="Ngày bắt đầu hiệu lực của nguồn")
+    effective_to: date | None = Field(default=None, description="Ngày hết hiệu lực nếu có")
+    status: str = Field(min_length=1, description="Trạng thái hiệu lực của nguồn")
+    superseded_by: str | None = Field(
+        default=None,
+        pattern=r"^SRC:",
+        description="Mã nguồn thay thế nếu có",
+    )
+    content_hash: str = Field(
+        min_length=64,
+        max_length=64,
+        description="SHA-256 hex của văn bản gốc để kiểm tra toàn vẹn",
+    )
+    doc_version: str | None = Field(default=None, description="Phiên bản tài liệu đầu vào")
+
+    @field_validator("text", "section")
+    @classmethod
+    def _nfc_text(cls, value: str) -> str:
+        normalized = _normalize_nfc(value).strip()
+        if not normalized:
+            raise ValueError("Trường văn bản không được rỗng")
+        return normalized
+
+    @field_validator("section_path")
+    @classmethod
+    def _nfc_section_path(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return tuple(_normalize_nfc(item).strip() for item in value if item.strip())
+
+
+class RawSourceDocument(BaseModel):
+    """Tài liệu đầu vào trước khi chia mục và lập chỉ mục."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source_id: str = Field(pattern=r"^SRC:", description="Mã nguồn trong sources.csv")
+    content: str = Field(min_length=1, description="Nội dung tài liệu (Markdown có heading mục)")
+    doc_version: str | None = Field(default=None, description="Phiên bản tài liệu")
+
+    @field_validator("content")
+    @classmethod
+    def _nfc_content(cls, value: str) -> str:
+        normalized = _normalize_nfc(value)
+        if not normalized.strip():
+            raise ValueError("Nội dung tài liệu không được rỗng")
+        return normalized
+
+
+class IngestStats(BaseModel):
+    """Thống kê kết quả nạp chunk vào kho lưu trữ."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    total_chunks: int = Field(ge=0)
+    inserted: int = Field(ge=0)
+    unchanged: int = Field(ge=0)
