@@ -2,6 +2,7 @@
 
 import unicodedata
 from datetime import date
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -134,3 +135,34 @@ class ExplanationResult(BaseModel):
 
     status: Literal["generated", "insufficient_evidence"]
     claims: tuple[Claim, ...] = ()
+
+
+INSUFFICIENT_EVIDENCE_MESSAGE = "không đủ căn cứ"
+
+
+class SupportVerdict(StrEnum):
+    """Phán quyết mức ủng hộ của nguồn đối với một nhận định."""
+
+    SUPPORTED = "supported"
+    CONTRADICTED = "contradicted"
+    INSUFFICIENT = "insufficient"
+
+
+class JudgeVerdict(BaseModel):
+    """Schema đầu ra cho bộ đánh giá lớp 2 (LLM-judge / NLI)."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    verdict: SupportVerdict
+    reason: str | None = None
+
+
+class ValidationOutcome(BaseModel):
+    """Kết quả kiểm chứng trích dẫn hai lớp cho một ứng viên."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    claims: tuple[Claim, ...] = ()
+    rejected_count: int = Field(ge=0, default=0)
+    status: Literal["validated", "insufficient_evidence", "not_checked"]
+    message: str | None = None
