@@ -2,8 +2,11 @@
 
 import unicodedata
 from datetime import date
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from medgraph.models.schemas import Claim
 
 
 def _normalize_nfc(value: str) -> str:
@@ -97,3 +100,37 @@ class RetrievedChunk(BaseModel):
     embedding_rank: int | None = Field(
         default=None, ge=1, description="Thứ hạng (1-based) ở nhánh embedding"
     )
+
+
+class DraftClaim(BaseModel):
+    """Nhận định thô do LLM sinh ra, chỉ gồm text và chunk_id."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    text: str = Field(min_length=1, description="Nội dung nhận định tiếng Việt")
+    chunk_id: str = Field(min_length=1, description="ID chunk được trích dẫn từ evidence")
+
+    @field_validator("text", "chunk_id")
+    @classmethod
+    def _validate_non_blank(cls, value: str) -> str:
+        normalized = _normalize_nfc(value).strip()
+        if not normalized:
+            raise ValueError("Trường văn bản không được để trống")
+        return normalized
+
+
+class ExplanationDraftBatch(BaseModel):
+    """Schema đầu ra JSON của prompt explain."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    claims: tuple[DraftClaim, ...] = ()
+
+
+class ExplanationResult(BaseModel):
+    """Kết quả sinh giải thích, tách biệt thiếu bằng chứng khỏi lỗi LLM."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    status: Literal["generated", "insufficient_evidence"]
+    claims: tuple[Claim, ...] = ()

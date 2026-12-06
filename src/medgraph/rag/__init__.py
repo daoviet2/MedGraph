@@ -9,6 +9,7 @@ from medgraph.rag.chunker import (
     compute_content_hash,
     parse_markdown_front_matter,
 )
+from medgraph.rag.explainer import EvidenceExplainer
 from medgraph.rag.retriever import (
     BM25ChunkStrategy,
     EmbeddingChunkStrategy,
@@ -30,6 +31,7 @@ __all__ = [
     "ChunkRepository",
     "ChunkingError",
     "EmbeddingChunkStrategy",
+    "EvidenceExplainer",
     "HybridEvidenceRetriever",
     "InMemoryChunkStore",
     "JsonlChunkStore",
