@@ -17,6 +17,10 @@ _DEFAULT_CLARIFICATION = (
     "Bạn có thể mô tả rõ hơn triệu chứng chính, thời gian kéo dài và mức độ khó thở hiện tại không?"
 )
 _EPSILON = 1e-12
+_DEFAULT_CLARIFICATION = (
+    "Bạn có thể mô tả rõ hơn triệu chứng chính, thời gian kéo dài và mức độ khó thở hiện tại không?"
+)
+_EPSILON = 1e-12
 
 
 def evaluate_abstain(
@@ -182,6 +186,12 @@ def rank_candidates_with_abstain(
     )
     ranking = RankingResult(likely=likely, cant_miss=cant_miss)
 
+    abstained, abstain_reason = evaluate_abstain(
+        likely=likely,
+        top1_raw_score=maximum,
+        settings=settings,
+    )
+    follow_ups = _select_follow_up_questions(evidence, likely, asked_symptoms) if abstained else ()
     abstained, abstain_reason = evaluate_abstain(
         likely=likely,
         top1_raw_score=maximum,

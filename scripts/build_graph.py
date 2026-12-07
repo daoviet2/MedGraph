@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
+"""CLI script xây dựng Knowledge Graph hoàn chỉnh cho MedGraph.
 
-"""Quy trình thực hiện:
+Quy trình thực hiện:
 1. Đọc dữ liệu seed từ --seed-dir.
 2. Kiểm tra toàn vẹn tham chiếu (validate_seed); nếu có lỗi ERROR -> dừng ngay lập tức.
 3. Nếu cờ --dry-run được bật: in thống kê nhóm và kết thúc mà không kết nối Neo4j.
@@ -20,7 +21,6 @@ from medgraph.graph.repository import Neo4jGraphRepository
 from medgraph.graph.schema import apply_schema
 from medgraph.graph.seed_reader import read_seed
 from medgraph.graph.seed_validator import IssueLevel, validate_seed_bundle
-from medgraph.graph.stats import refresh_symptom_idf
 
 
 def parse_args() -> argparse.Namespace:
@@ -33,12 +33,6 @@ def parse_args() -> argparse.Namespace:
         type=Path,
         default=None,
         help="Đường dẫn thư mục chứa dữ liệu seed (mặc định nạp từ cấu hình Settings).",
-    )
-    parser.add_argument(
-        "--aliases-dir",
-        type=Path,
-        default=None,
-        help="Thư mục alias đã duyệt; mặc định dùng cấu hình khi nạp seed chính.",
     )
     parser.add_argument(
         "--dry-run",
@@ -73,15 +67,14 @@ def main() -> int:
 
     # 1. Đọc dữ liệu seed
     try:
-        aliases_path = args.aliases_dir or (settings.aliases_dir if args.seed_dir is None else None)
-        bundle = read_seed(seed_path, aliases_dir=aliases_path)
+        bundle = read_seed(seed_path)
     except Exception as exc:
         print(f"LỖI khi đọc dữ liệu seed: {exc}", file=sys.stderr)
         return 1
 
     # 2. Kiểm tra tính toàn vẹn (validate_seed)
     print("Đang kiểm tra tính toàn vẹn của dữ liệu seed...")
-    issues = validate_seed_bundle(bundle)
+    issues = validate_seed_bundle(bundle, strict=args.strict)
     errors = [i for i in issues if i.level == IssueLevel.ERROR]
     warnings = [i for i in issues if i.level == IssueLevel.WARNING]
 
@@ -90,17 +83,10 @@ def main() -> int:
         for w in warnings:
             print(f"  - [{w.code}] {w.location}: {w.message}")
 
-    if errors or (warnings and args.strict):
-        total_fail = len(errors) + (len(warnings) if args.strict else 0)
-        print(
-            f"\n[DỪNG] Phát hiện {total_fail} lỗi/cảnh báo strict trong dữ liệu seed:",
-            file=sys.stderr,
-        )
+    if errors:
+        print(f"\n[DỪNG] Phát hiện {len(errors)} lỗi trong dữ liệu seed:", file=sys.stderr)
         for err in errors:
-            print(f"  - [ERROR] [{err.code}] {err.location}: {err.message}", file=sys.stderr)
-        if args.strict:
-            for w in warnings:
-                print(f"  - [STRICT-WARN] [{w.code}] {w.location}: {w.message}", file=sys.stderr)
+            print(f"  - [{err.code}] {err.location}: {err.message}", file=sys.stderr)
         return 1
 
     print("[OK] Dữ liệu seed hoàn toàn hợp lệ.")
@@ -166,11 +152,7 @@ def main() -> int:
                     print(f"  - {s_id}: {err}", file=sys.stderr)
                 return 1
 
-            # 7. Tính IDF từ graph đã nạp thành công, không dùng số liệu seed giả định.
-            updated_symptoms = refresh_symptom_idf(repo)
-            print(f"Đã tính IDF cho {updated_symptoms} triệu chứng có cạnh INDICATES.")
-
-            # 8. Thống kê số lượng node và cạnh thực tế trên DB
+            # 7. Thống kê số lượng node và cạnh thực tế trên DB
             counts = repo.get_counts()
             print("\nThống kê bản ghi trên Knowledge Graph hiện tại:")
             print("  --- Nodes ---")
