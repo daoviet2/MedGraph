@@ -1,0 +1,188 @@
+# Cấu hình luật red-flag, sinh hiệu và modifier nhóm nguy cơ (bản nháp chờ rà soát R3-R4)
+version: "1.0.0"
+
+symptom_rules:
+  - id: RF_HEMOPTYSIS
+    name_vi: "Ho ra máu"
+    patterns:
+      - "ho ra máu"
+      - "khạc ra máu"
+      - "ho có máu"
+    urgency: EMERGENCY
+    source_id: SRC:WHO_TB_2022
+    source_section: "Module 3: Diagnosis - Triệu chứng nghi lao và dấu hiệu nặng"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: RF_CYANOSIS
+    name_vi: "Tím tái"
+    patterns:
+      - "tím tái"
+      - "tím môi"
+      - "tím đầu chi"
+    urgency: EMERGENCY
+    source_id: SRC:BYT_PNEUMONIA_2020
+    source_section: "Đánh giá dấu hiệu suy hô hấp cấp"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: RF_ALTERED_CONSCIOUSNESS
+    name_vi: "Rối loạn ý thức / lú lẫn"
+    patterns:
+      - "rối loạn ý thức"
+      - "lú lẫn"
+      - "lơ mơ"
+      - "ngủ gà"
+    urgency: EMERGENCY
+    source_id: SRC:BYT_PNEUMONIA_2020
+    source_section: "Thang điểm CURB-65 (Confusion)"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: RF_REST_DYSPNEA
+    name_vi: "Khó thở tăng nhanh khi nghỉ ngơi / không nói hết câu"
+    patterns:
+      - "khó thở khi nghỉ ngơi"
+      - "khó thở tăng nhanh"
+      - "không nói hết câu"
+      - "nói ngắt quãng"
+    urgency: EMERGENCY
+    source_id: SRC:BYT_ASTHMA_2020
+    source_section: "Đánh giá mức độ nặng cơn hen cấp"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: RF_DYSPNEA_GENERAL
+    name_vi: "Khó thở / hụt hơi"
+    patterns:
+      - "khó thở"
+      - "thở dốc"
+      - "hụt hơi"
+    urgency: SEE_DOCTOR_SOON
+    source_id: SRC:BYT_COPD_2023
+    source_section: "Đánh giá triệu chứng hô hấp cần thăm khám"
+    provenance: auto_extracted
+    review_status: pending
+
+vital_rules:
+  - id: RF_SPO2_LOW
+    name_vi: "Giảm bão hòa oxy máu (SpO2 < 90%)"
+    metric: spo2
+    aliases:
+      - "spo2"
+      - "sp o2"
+      - "bão hòa oxy"
+    operator: "<"
+    threshold: 90.0
+    unit: "%"
+    accepted_units:
+      - "%"
+    urgency: EMERGENCY
+    source_id: SRC:BYT_PNEUMONIA_2020
+    source_section: "Chỉ định nhập viện và thở oxy (SpO2 < 90%)"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: RF_RR_HIGH
+    name_vi: "Thở nhanh (nhịp thở >= 30 lần/phút)"
+    metric: respiratory_rate
+    aliases:
+      - "nhịp thở"
+      - "tần số thở"
+    operator: ">="
+    threshold: 30.0
+    unit: "lần/phút"
+    accepted_units:
+      - "lần/phút"
+      - "nhịp/phút"
+      - "/phút"
+    urgency: EMERGENCY
+    source_id: SRC:BYT_PNEUMONIA_2020
+    source_section: "Thang điểm CURB-65 (Respiratory rate >= 30)"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: RF_SBP_LOW
+    name_vi: "Tụt huyết áp tâm thu (< 90 mmHg)"
+    metric: systolic_bp
+    aliases:
+      - "huyết áp tâm thu"
+      - "huyết áp tối đa"
+    operator: "<"
+    threshold: 90.0
+    unit: "mmHg"
+    accepted_units:
+      - "mmhg"
+    urgency: EMERGENCY
+    source_id: SRC:BYT_PNEUMONIA_2020
+    source_section: "Thang điểm CURB-65 (SBP < 90 mmHg)"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: RF_HR_HIGH
+    name_vi: "Nhịp tim nhanh (>= 125 lần/phút)"
+    metric: heart_rate
+    aliases:
+      - "nhịp tim"
+      - "mạch"
+    operator: ">="
+    threshold: 125.0
+    unit: "lần/phút"
+    accepted_units:
+      - "lần/phút"
+      - "nhịp/phút"
+      - "/phút"
+      - "bpm"
+    urgency: EMERGENCY
+    source_id: SRC:BYT_ASTHMA_2020
+    source_section: "Dấu hiệu cơn hen nặng (Mạch > 120-125/phút)"
+    provenance: auto_extracted
+    review_status: pending
+
+risk_modifiers:
+  - id: MOD_ELDERLY
+    name_vi: "Nhóm nguy cơ cao: người cao tuổi (>= 65 tuổi)"
+    risk_group: elderly
+    patterns:
+      - "trên 65 tuổi"
+      - "cao tuổi"
+      - "người già"
+      - "65 tuổi trở lên"
+    trigger_rule_ids:
+      - RF_DYSPNEA_GENERAL
+    escalate_to: EMERGENCY
+    source_id: SRC:BYT_PNEUMONIA_2020
+    source_section: "Thang điểm CURB-65 (Tuổi >= 65)"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: MOD_IMMUNOCOMPROMISED
+    name_vi: "Nhóm nguy cơ cao: suy giảm miễn dịch"
+    risk_group: immunocompromised
+    patterns:
+      - "suy giảm miễn dịch"
+      - "nhiễm hiv"
+      - "đang hóa trị"
+      - "ghép tạng"
+    trigger_rule_ids:
+      - RF_DYSPNEA_GENERAL
+    escalate_to: EMERGENCY
+    source_id: SRC:WHO_TB_2022
+    source_section: "Module 3: Nhóm nguy cơ cao cần đánh giá khẩn"
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: MOD_PREGNANCY
+    name_vi: "Nhóm nguy cơ cao: phụ nữ mang thai"
+    risk_group: pregnancy
+    patterns:
+      - "mang thai"
+      - "có thai"
+      - "thai kỳ"
+    trigger_rule_ids:
+      - RF_DYSPNEA_GENERAL
+    escalate_to: EMERGENCY
+    source_id: SRC:BYT_ASTHMA_2020
+    source_section: "Quản lý khó thở ở phụ nữ mang thai"
+    provenance: auto_extracted
+    review_status: pending
