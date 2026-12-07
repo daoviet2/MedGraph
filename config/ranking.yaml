@@ -11,4 +11,9 @@ ranking:
   missing_cardinal_penalty: 0.2
   negated_cardinal_penalty: 0.4
   tau_min: 0.1
+  # Tham số thử nghiệm cho P3 (sẽ hiệu chỉnh trên gold set ở P4):
+  # tau_low: ngưỡng tối thiểu cho điểm thô top-1 trước chuẩn hóa (đơn vị: điểm bằng chứng thô)
+  tau_low: 0.5
+  # delta: hiệu tối thiểu giữa likelihood(top-1) và likelihood(top-2) (đơn vị: likelihood chuẩn hóa [0, 1])
+  delta: 0.15
   top_k: 5
