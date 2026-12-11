@@ -1,0 +1,58 @@
+version: 1.0.0
+documents:
+- source_id: SRC:BYT_COPD_2023
+  path: data/corpus/docs/byt_copd_2023.md
+  sha256: 66945fdc398cd2d28ffd55f5b19f1088b260ce5917ff8078a398463ac2bc36a3
+  license: Vietnam Public Domain (Văn bản chuyên môn y tế BYT)
+  selected_sections:
+  - Tiêu chuẩn chẩn đoán
+  - Dấu hiệu cần chuyển tuyến
+  covered_disease_ids:
+  - ICD10:J44.9
+  - ICD10:J44.1
+  notes: QĐ 2767/QĐ-BYT (còn hiệu lực)
+- source_id: SRC:BYT_COPD_2018
+  path: data/corpus/docs/byt_copd_2018.md
+  sha256: 7502d5601d29dee676cf95495e78af96870d2d13bc5154bd9678d95569875a10
+  license: Vietnam Public Domain (Văn bản chuyên môn y tế BYT)
+  selected_sections:
+  - Chẩn đoán xác định
+  - Đánh giá mức độ tắc nghẽn
+  covered_disease_ids:
+  - ICD10:J44.9
+  notes: QĐ 3969/QĐ-BYT (superseded — giữ trong kho để kiểm tra bộ lọc hiệu lực)
+uncovered_diseases:
+- ICD10:A15.0
+- ICD10:C34.9
+- ICD10:F41.0
+- ICD10:I26.9
+- ICD10:I50.9
+- ICD10:J00
+- ICD10:J01.9
+- ICD10:J02.9
+- ICD10:J03.9
+- ICD10:J04.0
+- ICD10:J05.0
+- ICD10:J05.1
+- ICD10:J10.1
+- ICD10:J18.9
+- ICD10:J20.9
+- ICD10:J21.9
+- ICD10:J45.9
+- ICD10:J46
+- ICD10:J47.0
+- ICD10:J62.8
+- ICD10:J67.9
+- ICD10:J69.0
+- ICD10:J80
+- ICD10:J81
+- ICD10:J84.1
+- ICD10:J85.2
+- ICD10:J90
+- ICD10:J93.9
+- ICD10:K21.9
+- ICD10:R05.3
+- ICD10:R09.1
+- ICD10:T17.9
+- ICD10:T88.7
+- ICD10:U07.1
