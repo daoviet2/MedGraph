@@ -23,3 +23,17 @@ alias_min_approved: 300
 # Cấu hình kết nối Neo4j
 neo4j_max_connection_lifetime: 3600
 neo4j_max_connection_pool_size: 50
+
+# Model và phiên bản prompt cho từng bước pipeline
+ner_model: "DeepSeek-V4-Flash"
+explainer_model: "DeepSeek-V4-Flash"
+judge_model: "DeepSeek-V4-Flash"
+ner_prompt_version: "v1"
+explainer_prompt_version: "v1"
+judge_prompt_version: "v1"
+
+# Đường dẫn cấu hình và kho bằng chứng
+corpus_manifest_path: "data/corpus/manifest.yaml"
+chunks_index_path: ".cache/rag/chunks.jsonl"
+red_flags_config_path: "config/red_flags.yaml"
+ranking_config_path: "config/ranking.yaml"

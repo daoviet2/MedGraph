@@ -61,6 +61,20 @@ class Settings(BaseSettings):
     alias_timeout_seconds: float = Field(default=120.0, gt=0)
     alias_min_approved: int = Field(default=300, ge=1)
 
+    # Model và phiên bản prompt cho từng bước pipeline
+    ner_model: str = Field(default="DeepSeek-V4-Flash")
+    explainer_model: str = Field(default="DeepSeek-V4-Flash")
+    judge_model: str = Field(default="DeepSeek-V4-Flash")
+    ner_prompt_version: str = Field(default="v1")
+    explainer_prompt_version: str = Field(default="v1")
+    judge_prompt_version: str = Field(default="v1")
+
+    # Đường dẫn cấu hình và kho bằng chứng
+    corpus_manifest_path: Path = Field(default=Path("data/corpus/manifest.yaml"))
+    chunks_index_path: Path = Field(default=Path(".cache/rag/chunks.jsonl"))
+    red_flags_config_path: Path = Field(default=Path("config/red_flags.yaml"))
+    ranking_config_path: Path = Field(default=Path("config/ranking.yaml"))
+
     # Đường dẫn thư mục dữ liệu & cache (thường nạp từ settings.yaml)
     data_dir: Path = Field(
         default=Path("data"),
