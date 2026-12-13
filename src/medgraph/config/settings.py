@@ -73,6 +73,7 @@ class Settings(BaseSettings):
     corpus_manifest_path: Path = Field(default=Path("data/corpus/manifest.yaml"))
     chunks_index_path: Path = Field(default=Path(".cache/rag/chunks.jsonl"))
     red_flags_config_path: Path = Field(default=Path("config/red_flags.yaml"))
+    guardrails_config_path: Path = Field(default=Path("config/guardrails.yaml"))
     ranking_config_path: Path = Field(default=Path("config/ranking.yaml"))
 
     # Đường dẫn thư mục dữ liệu & cache (thường nạp từ settings.yaml)

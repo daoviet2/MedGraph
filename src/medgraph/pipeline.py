@@ -17,6 +17,7 @@ from medgraph.models.ranking import DiseaseEvidence
 from medgraph.models.schemas import Candidate, Citation, Claim, Entity, EntityType, Result, Urgency
 from medgraph.rag.validator import CitationValidator
 from medgraph.rag.validity import is_chunk_valid
+from medgraph.safety.guardrails import GuardrailEngine, InputGuardDecision
 from medgraph.safety.red_flags import RedFlagEngine, SafetyAssessment, VitalMeasurement
 
 logger = logging.getLogger(__name__)
@@ -81,18 +82,20 @@ class AnalyzeInput(BaseModel):
         return value
 
 
+_URGENCY_ORDER: dict[Urgency, int] = {
+    Urgency.SELF_CARE_INFO: 0,
+    Urgency.MONITOR: 1,
+    Urgency.SEE_DOCTOR_SOON: 2,
+    Urgency.EMERGENCY: 3,
+}
+
+
+def _higher_urgency(base: Urgency, extra: Urgency) -> Urgency:
+    return extra if _URGENCY_ORDER[extra] > _URGENCY_ORDER[base] else base
+
+
 def _merge_safety(base: SafetyAssessment, extra: SafetyAssessment) -> SafetyAssessment:
-    urgency_order = {
-        Urgency.SELF_CARE_INFO: 0,
-        Urgency.MONITOR: 1,
-        Urgency.SEE_DOCTOR_SOON: 2,
-        Urgency.EMERGENCY: 3,
-    }
-    urgency = (
-        extra.urgency
-        if urgency_order[extra.urgency] > urgency_order[base.urgency]
-        else base.urgency
-    )
+    urgency = _higher_urgency(base.urgency, extra.urgency)
     merged_flags = tuple(dict.fromkeys([*base.red_flags, *extra.red_flags]))
     merged_rules = tuple(dict.fromkeys([*base.triggered_rule_ids, *extra.triggered_rule_ids]))
     merged_mods = tuple(dict.fromkeys([*base.applied_modifiers, *extra.applied_modifiers]))
@@ -144,6 +147,7 @@ class MedGraphPipeline:
         retriever: RetrieverProtocol,
         explainer: ExplainerProtocol,
         validator: CitationValidator,
+        guardrail_engine: GuardrailEngine | None = None,
         top_evidence_k: int = 3,
         max_explained_candidates: int = 3,
     ) -> None:
@@ -155,8 +159,22 @@ class MedGraphPipeline:
         self._retriever = retriever
         self._explainer = explainer
         self._validator = validator
+        self._guardrail_engine = guardrail_engine
         self._top_evidence_k = top_evidence_k
         self._max_explained_candidates = max_explained_candidates
+
+    def _finalize_result(self, result: Result, guard: InputGuardDecision | None) -> Result:
+        finalized = result
+        if guard is not None and guard.notices:
+            urgency = _higher_urgency(finalized.urgency, guard.min_urgency)
+            disclaimer = finalized.disclaimer
+            for notice in guard.notices:
+                if notice not in disclaimer:
+                    disclaimer = f"{disclaimer} {notice}".strip()
+            finalized = finalized.model_copy(update={"urgency": urgency, "disclaimer": disclaimer})
+        if self._guardrail_engine is not None:
+            finalized = self._guardrail_engine.filter_output(finalized)
+        return finalized
 
     def analyze(self, payload: AnalyzeInput) -> Result:
         """Chạy phân tích đầy đủ, bảo đảm trả Result và cảnh báo trong mọi nhánh."""
@@ -167,12 +185,29 @@ class MedGraphPipeline:
             risk_groups=payload.risk_groups,
         )
 
+        # 1b. Guardrails đầu vào xác định (từ chối/chuyển hướng không gọi LLM)
+        guard: InputGuardDecision | None = None
+        if self._guardrail_engine is not None:
+            guard = self._guardrail_engine.evaluate_input(payload.text)
+            if guard.blocked:
+                blocked_result = Result(
+                    abstained=True,
+                    urgency=_higher_urgency(safety.urgency, guard.min_urgency),
+                    red_flags=list(safety.red_flags),
+                    entities=[],
+                    likely=[],
+                    cant_miss=[],
+                    follow_up_questions=[],
+                    disclaimer=BASE_DISCLAIMER,
+                )
+                return self._finalize_result(blocked_result, guard)
+
         # 2. Trích thực thể (NER) — nếu LLM lỗi, chuyển sang mẫu dự phòng xác định
         try:
             extraction = self._extractor.extract(payload.text)
         except LLMError as exc:
             logger.warning("Extractor LLM lỗi, dùng mẫu dự phòng xác định: %s", exc)
-            return self._build_ner_failure_fallback(payload, safety)
+            return self._finalize_result(self._build_ner_failure_fallback(payload, safety), guard)
 
         entities = list(extraction.entities)
         entity_safety = self._red_flag_engine.evaluate(
@@ -187,15 +222,18 @@ class MedGraphPipeline:
         links = tuple(self._linker.link(entity) for entity in entities)
         linker_clarifications = [link.clarification for link in links if link.clarification]
         if linker_clarifications:
-            return Result(
-                abstained=True,
-                urgency=safety.urgency,
-                red_flags=list(safety.red_flags),
-                entities=entities,
-                likely=[],
-                cant_miss=[],
-                follow_up_questions=linker_clarifications,
-                disclaimer=BASE_DISCLAIMER,
+            return self._finalize_result(
+                Result(
+                    abstained=True,
+                    urgency=safety.urgency,
+                    red_flags=list(safety.red_flags),
+                    entities=entities,
+                    likely=[],
+                    cant_miss=[],
+                    follow_up_questions=linker_clarifications,
+                    disclaimer=BASE_DISCLAIMER,
+                ),
+                guard,
             )
 
         # 4. Graph ranking & quyết định abstain (F-032)
@@ -211,7 +249,7 @@ class MedGraphPipeline:
                 red_flags=safety.red_flags,
                 disclaimer=BASE_DISCLAIMER,
             )
-            return result.model_copy(update={"entities": entities})
+            return self._finalize_result(result.model_copy(update={"entities": entities}), guard)
 
         # 5. Retrieval + Explain + Two-layer Citation Validator (tối đa 3 ứng viên đầu)
         positive_entities = [e for e in entities if not e.negated]
@@ -278,15 +316,18 @@ class MedGraphPipeline:
                 "để công bố nhận định đã kiểm chứng."
             )
 
-        return Result(
-            abstained=False,
-            urgency=safety.urgency,
-            red_flags=list(safety.red_flags),
-            entities=entities,
-            likely=updated_likely,
-            cant_miss=list(abstain_eval.ranking.cant_miss),
-            follow_up_questions=[],
-            disclaimer=" ".join(disclaimer_parts),
+        return self._finalize_result(
+            Result(
+                abstained=False,
+                urgency=safety.urgency,
+                red_flags=list(safety.red_flags),
+                entities=entities,
+                likely=updated_likely,
+                cant_miss=list(abstain_eval.ranking.cant_miss),
+                follow_up_questions=[],
+                disclaimer=" ".join(disclaimer_parts),
+            ),
+            guard,
         )
 
     def _build_ner_failure_fallback(

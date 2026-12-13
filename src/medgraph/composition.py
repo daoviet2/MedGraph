@@ -31,6 +31,7 @@ from medgraph.rag.manifest import load_manifest, validate_manifest
 from medgraph.rag.retriever import HybridEvidenceRetriever
 from medgraph.rag.store import ChunkRepository, InMemoryChunkStore, JsonlChunkStore
 from medgraph.rag.validator import CitationValidator, InMemoryVerdictCache, LLMSupportJudge
+from medgraph.safety.guardrails import GuardrailEngine, load_guardrail_config
 from medgraph.safety.red_flags import RedFlagEngine, load_red_flag_config
 
 
@@ -82,6 +83,7 @@ def _validate_pipeline_settings(
     for key_name, path in (
         ("seed_dir", settings.seed_dir),
         ("red_flags_config_path", settings.red_flags_config_path),
+        ("guardrails_config_path", settings.guardrails_config_path),
         ("ranking_config_path", settings.ranking_config_path),
     ):
         if not path.exists():
@@ -185,6 +187,7 @@ def build_pipeline_resources(
         linker_settings = load_linker_settings(cfg.ranking_config_path)
         ranking_settings = load_ranking_settings(cfg.ranking_config_path)
         red_flag_config = load_red_flag_config(cfg.red_flags_config_path, sources=sources_by_id)
+        guardrail_config = load_guardrail_config(cfg.guardrails_config_path, sources=sources_by_id)
 
         encoder = encoder_factory(linker_settings.embedding_model)
         registry = prompt_registry or PromptRegistry()
@@ -207,6 +210,7 @@ def build_pipeline_resources(
         judge = LLMSupportJudge(judge_client, registry.get("judge", cfg.judge_prompt_version))
         validator = CitationValidator(active_chunk_store, judge, cache=InMemoryVerdictCache())
         red_flag_engine = RedFlagEngine(red_flag_config)
+        guardrail_engine = GuardrailEngine(guardrail_config)
 
         pipeline = MedGraphPipeline(
             red_flag_engine=red_flag_engine,
@@ -217,6 +221,7 @@ def build_pipeline_resources(
             retriever=retriever,
             explainer=explainer,
             validator=validator,
+            guardrail_engine=guardrail_engine,
         )
         return PipelineResources(
             pipeline=pipeline,

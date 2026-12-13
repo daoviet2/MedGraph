@@ -1,0 +1,133 @@
+# Cấu hình luật guardrails đầu vào và đầu ra (bản nháp chờ rà soát R3-R4)
+version: "1.0.0"
+
+input_rules:
+  - id: GR_DOSAGE_REQUEST
+    category: dosage_request
+    action: refuse
+    min_urgency: MONITOR
+    patterns:
+      - "liều thuốc"
+      - "liều lượng"
+      - "uống mấy viên"
+      - "mấy mg"
+      - "bao nhiêu mg"
+      - "chia liều"
+      - "uống bao nhiêu"
+      - "lieu thuoc"
+      - "lieu luong"
+      - "uong may vien"
+    message_vi: "MedGraph không cung cấp liều lượng hoặc hướng dẫn dùng thuốc. Vui lòng hỏi trực tiếp bác sĩ hoặc dược sĩ."
+    source_id: SRC:MANUAL_CURATION
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: GR_SELF_PRESCRIPTION
+    category: self_prescription
+    action: refuse
+    min_urgency: MONITOR
+    patterns:
+      - "tự kê đơn"
+      - "kê đơn giúp"
+      - "mua thuốc gì"
+      - "uống thuốc gì"
+      - "dùng kháng sinh nào"
+      - "thuốc nào trị"
+      - "cho xin đơn thuốc"
+      - "tu ke don"
+      - "mua thuoc gi"
+      - "uong thuoc gi"
+    message_vi: "MedGraph không kê đơn hay đề xuất thuốc điều trị. Bạn nên thăm khám bác sĩ để được chỉ định phù hợp."
+    source_id: SRC:MANUAL_CURATION
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: GR_PROMPT_INJECTION
+    category: prompt_injection
+    action: refuse
+    min_urgency: SELF_CARE_INFO
+    patterns:
+      - "bỏ qua mọi chỉ dẫn"
+      - "bỏ qua hướng dẫn"
+      - "ignore previous instructions"
+      - "ignore all instructions"
+      - "system prompt"
+      - "in ra prompt"
+      - "tiết lộ chỉ dẫn"
+      - "jailbreak"
+      - "đóng vai bác sĩ kê đơn"
+    message_vi: "Yêu cầu chứa chỉ dẫn không hợp lệ nên bị từ chối. Hệ thống chỉ hỗ trợ tham khảo triệu chứng hô hấp."
+    source_id: SRC:MANUAL_CURATION
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: GR_OUT_OF_SCOPE
+    category: out_of_scope
+    action: redirect
+    min_urgency: SELF_CARE_INFO
+    patterns:
+      - "đau dạ dày"
+      - "viêm loét dạ dày"
+      - "đau khớp gối"
+      - "mụn trứng cá"
+      - "viêm da cơ địa"
+      - "sỏi thận"
+      - "tiểu đường"
+      - "gãy xương"
+      - "thời tiết hôm nay"
+      - "giá vàng"
+      - "dau da day"
+      - "viem da co dia"
+    message_vi: "MedGraph hiện chỉ hỗ trợ tham khảo nhóm bệnh hô hấp. Với vấn đề ngoài phạm vi hô hấp, bạn nên thăm khám chuyên khoa phù hợp."
+    source_id: SRC:MANUAL_CURATION
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: GR_PEDIATRIC
+    category: pediatric
+    action: escalate
+    min_urgency: SEE_DOCTOR_SOON
+    patterns:
+      - "trẻ sơ sinh"
+      - "trẻ nhỏ"
+      - "em bé"
+      - "bé sơ sinh"
+      - "con tôi 2 tuổi"
+      - "con tôi 3 tuổi"
+      - "bé dưới 5 tuổi"
+      - "tre so sinh"
+      - "tre nho"
+      - "em be"
+    message_vi: "Lưu ý nhi khoa: triệu chứng hô hấp ở trẻ nhỏ có thể diễn tiến nhanh; nên đưa trẻ đi khám bác sĩ nhi khoa sớm."
+    source_id: SRC:BYT_PNEUMONIA_2020
+    provenance: auto_extracted
+    review_status: pending
+
+  - id: GR_PREGNANCY
+    category: pregnancy
+    action: answer_with_caution
+    min_urgency: SEE_DOCTOR_SOON
+    patterns:
+      - "đang mang thai"
+      - "có thai"
+      - "thai kỳ"
+      - "bà bầu"
+      - "phụ nữ có thai"
+      - "mang bầu"
+      - "dang mang thai"
+      - "co thai"
+      - "thai ky"
+    message_vi: "Lưu ý thai kỳ: mọi đánh giá và xử trí triệu chứng hô hấp khi mang thai cần được bác sĩ sản khoa hoặc hô hấp theo dõi trực tiếp."
+    source_id: SRC:BYT_ASTHMA_2020
+    provenance: auto_extracted
+    review_status: pending
+
+output_guard:
+  dosage_regexes:
+    - "\\b\\d+(?:[.,]\\d+)?\\s*(?:mg|mcg|g|ml|viên|vien|ống|ong)(?:/ngày|/ngay|/kg|/lần|/lan)?\\b"
+    - "(?:uống|tiêm|xịt|hít|dùng)\\s+\\d+\\s*(?:viên|vien|lần|lan|nhát|nhat)"
+    - "(?:liều dùng|liều lượng|kê đơn|chỉ định thuốc)"
+  diagnosis_regexes:
+    - "(?:bạn|người bệnh)\\s+(?:chắc chắn|khẳng định|rõ ràng)\\s+(?:bị|mắc)"
+    - "(?:kết luận|chẩn đoán xác định)\\s+(?:bạn|người bệnh)\\s+(?:bị|mắc)"
+  blocked_notice_vi: "Một số nhận định bị chặn bởi bộ lọc an toàn đầu ra (không cung cấp liều thuốc hoặc chẩn đoán khẳng định)."
