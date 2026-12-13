@@ -1,4 +1,4 @@
-# Cấu hình luật guardrails đầu vào và đầu ra (bản nháp chờ rà soát R3-R4)
+# Cấu hình luật guardrails đầu vào và đầu ra
 version: "1.0.0"
 
 input_rules:
