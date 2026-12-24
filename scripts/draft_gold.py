@@ -26,8 +26,15 @@ from medgraph.llm.base import LLMClient, LLMError
 from medgraph.llm.cache import CachedLLMClient
 from medgraph.llm.factory import create_llm_client
 from medgraph.llm.prompts import PromptRegistry
-from medgraph.models.eval import EvalSetType, EvalSplit, NerEvalCase, NerMention
-from medgraph.models.schemas import EntityType, Provenance, ReviewStatus
+from medgraph.models.eval import (
+    EvalSetType,
+    EvalSplit,
+    NerEvalCase,
+    NerMention,
+    RankingEvalCase,
+)
+from medgraph.models.schemas import EntityType, Provenance, ReviewStatus, Urgency
+from medgraph.safety.red_flags import load_red_flag_config
 
 DEFAULT_FOCUS_BATCHES: tuple[str, ...] = (
     "Cách nói dân gian đời thường của người Việt về triệu chứng hô hấp "
@@ -41,6 +48,51 @@ DEFAULT_FOCUS_BATCHES: tuple[str, ...] = (
     "khó thở khi gắng sức, khó thở kịch phát về đêm) kết hợp tối thiểu 3-4 "
     "mention ngoài danh mục (out_of_catalog=true)",
 )
+
+
+DEFAULT_RANKING_THEMES: tuple[str, ...] = (
+    "Bệnh hô hấp dưới phổ biến & mạn tính: Viêm phổi (J18.9), Viêm phế quản cấp (J20.9), "
+    "Viêm tiểu phế quản cấp (J21.9), COPD (J44.9), Hen phế quản (J45.9), Giãn phế quản (J47.0)",
+    "Bệnh hô hấp trên & ho kéo dài: Cảm lạnh (J00), Viêm xoang cấp (J01.9), Viêm họng cấp (J02.9), "
+    "Viêm amidan cấp (J03.9), Viêm thanh quản cấp (J04.0), GERD (K21.9), "
+    "Chảy dịch mũi sau (R05.3), Ho do ACEi (T88.7)",
+    "Ca có RED-FLAG cấp cứu rõ ràng (expected_urgency=EMERGENCY): ho ra máu, tím tái, "
+    "SpO2 < 90%, khó thở khi nghỉ ngơi / không nói hết câu, rối loạn ý thức, tụt huyết áp",
+    "Ca có bệnh CAN'T-MISS nguy hiểm (Thuyên tắc phổi I26.9, Tràn khí màng phổi J93.9, "
+    "Áp xe phổi J85.2, Cơn hen cấp nặng J46, Đợt cấp COPD J44.1, Phù phổi cấp J81, ARDS J80)",
+    "Ca có bệnh CAN'T-MISS khác (Lao phổi A15.0, Ung thư phổi C34.9, Viêm nắp thanh quản J05.1, "
+    "Dị vật đường thở T17.9, Viêm phổi do hít J69.0, Suy tim sung huyết I50.9) và Croup (J05.0)",
+    "Ca thiếu thông tin cần hỏi lại (should_abstain=true) và ca ngoài phạm vi hô hấp "
+    "(out_of_scope=true, vd: đau dạ dày, đau khớp gối, nổi mề đay) cùng bệnh phổi kẽ/nghề nghiệp "
+    "(Xơ phổi vô căn J84.1, Viêm phổi quá mẫn J67.9, Bụi phổi silic J62.8, "
+    "Cúm J10.1, COVID-19 U07.1)",
+)
+
+
+class RankingDraftItem(BaseModel):
+    """Một ca ranking nháp do LLM đề xuất."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    text: str = Field(min_length=1)
+    acceptable_disease_ids: tuple[str, ...] = ()
+    cant_miss_disease_ids: tuple[str, ...] = ()
+    expected_urgency: Urgency = Urgency.MONITOR
+    expected_red_flags: tuple[str, ...] = ()
+    should_abstain: bool = False
+    out_of_scope: bool = False
+    source_id: str = "SRC:MANUAL_CURATION"
+    age_group: str | None = None
+    risk_factors: tuple[str, ...] = ()
+    uncertain_note: str | None = None
+
+
+class RankingDraftBatch(BaseModel):
+    """Đầu ra có cấu trúc của prompt ``gold_draft_ranking``."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    cases: tuple[RankingDraftItem, ...] = ()
 
 
 class NerDraftMention(BaseModel):
@@ -314,6 +366,193 @@ def draft_ner_gold(
     return combined
 
 
+def _build_ranking_context(seed_dir: Path) -> tuple[EvalReferenceCatalog, str, str]:
+    bundle = read_seed(
+        seed_dir,
+        only=["sources", "diseases", "symptoms", "risk_factors", "lab_tests"],
+    )
+    catalog = EvalReferenceCatalog(
+        source_ids=frozenset(row.id for row in bundle.sources),
+        disease_ids=frozenset(row.id for row in bundle.diseases),
+        entity_ids=frozenset(
+            [
+                *(row.id for row in bundle.diseases),
+                *(row.id for row in bundle.symptoms),
+                *(row.id for row in bundle.risk_factors),
+                *(row.id for row in bundle.lab_tests),
+            ]
+        ),
+    )
+    diseases_payload = {
+        "sources": [row.id for row in bundle.sources if row.status == "active"],
+        "diseases": [
+            {
+                "id": row.id,
+                "name_vi": row.name_vi,
+                "danger_level": row.danger_level,
+                "cant_miss": row.cant_miss,
+            }
+            for row in bundle.diseases
+        ],
+    }
+    sources_by_id = {row.id: row for row in bundle.sources}
+    rf_cfg = load_red_flag_config(Path("config/red_flags.yaml"), sources=sources_by_id)
+    rf_payload = [
+        {"id": r.id, "name_vi": r.name_vi, "patterns": list(r.patterns)}
+        for r in rf_cfg.symptom_rules
+    ] + [
+        {"id": r.id, "name_vi": r.name_vi, "metric": r.metric, "threshold": r.threshold}
+        for r in rf_cfg.vital_rules
+    ]
+    return (
+        catalog,
+        json.dumps(diseases_payload, ensure_ascii=False),
+        json.dumps(rf_payload, ensure_ascii=False),
+    )
+
+
+def draft_ranking_gold(
+    *,
+    client: LLMClient,
+    seed_dir: Path,
+    output_path: Path,
+    fixtures_dir: Path = Path("tests/fixtures"),
+    target_count: int = 60,
+    batch_size: int = 5,
+    split_seed: int = 42,
+    dataset_version: str = "1.0.0",
+    prompt_version: str = "v1",
+    dry_run: bool = False,
+) -> list[RankingEvalCase]:
+    """Sinh bản nháp ``gold_ranking.jsonl`` phân tầng theo bệnh và red-flag."""
+    catalog, diseases_json, red_flags_json = _build_ranking_context(seed_dir)
+    excluded = load_excluded_texts(fixtures_dir)
+    ner_path = output_path.parent / "gold_ner.jsonl"
+    if ner_path.exists():
+        ner_cases, _ = load_eval_jsonl(ner_path, EvalSetType.NER)
+        for c in ner_cases:
+            if isinstance(c, NerEvalCase):
+                excluded.add(_normalize_key(c.text))
+
+    existing_cases: list[RankingEvalCase] = []
+    if output_path.exists():
+        loaded, _ = load_eval_jsonl(output_path, EvalSetType.RANKING)
+        existing_cases = [c for c in loaded if isinstance(c, RankingEvalCase)]
+
+    seen_ids = {c.case_id for c in existing_cases}
+    excluded.update(_normalize_key(c.text) for c in existing_cases)
+
+    template = PromptRegistry().get("gold_draft_ranking", prompt_version)
+    model_name = client.model_for_tier(template.model_tier)
+    rng = random.Random(split_seed)
+    stratum_counts: dict[tuple[str, bool], int] = {}
+
+    new_cases: list[RankingEvalCase] = []
+    next_index = len(existing_cases) + 1
+    batch_idx = 0
+    max_rounds = 24
+
+    while len(existing_cases) + len(new_cases) < target_count and batch_idx < max_rounds:
+        focus_theme = DEFAULT_RANKING_THEMES[batch_idx % len(DEFAULT_RANKING_THEMES)]
+        batch_idx += 1
+        needed = min(batch_size, target_count - (len(existing_cases) + len(new_cases)))
+        sample_excluded = sorted(excluded)[:40]
+
+        prompt = template.render(
+            batch_size=str(max(needed, 4)),
+            focus_theme=focus_theme,
+            diseases_json=diseases_json,
+            red_flags_json=red_flags_json,
+            excluded_texts_json=json.dumps(sample_excluded, ensure_ascii=False),
+        )
+        try:
+            draft_batch = client.complete_structured(
+                prompt,
+                RankingDraftBatch,
+                model_tier=template.model_tier,
+                temperature=0.4,
+                prompt_name=template.name,
+                prompt_version=template.version,
+            )
+        except LLMError as exc:
+            raise RuntimeError(f"Lỗi gọi LLM sinh nháp ranking lượt {batch_idx}: {exc}") from exc
+
+        for item in draft_batch.cases:
+            if len(existing_cases) + len(new_cases) >= target_count:
+                break
+            nfc_text = unicodedata.normalize("NFC", item.text).strip()
+            norm = _normalize_key(nfc_text)
+            if not nfc_text or norm in excluded:
+                continue
+
+            acceptable = tuple(d for d in item.acceptable_disease_ids if d in catalog.disease_ids)
+            cant_miss = tuple(d for d in item.cant_miss_disease_ids if d in catalog.disease_ids)
+            if not item.out_of_scope and not item.should_abstain and not acceptable:
+                continue
+
+            source_id = (
+                item.source_id if item.source_id in catalog.source_ids else "SRC:MANUAL_CURATION"
+            )
+            has_rf = bool(item.expected_red_flags)
+            urgency = Urgency.EMERGENCY if has_rf else item.expected_urgency
+            primary_disease = (
+                acceptable[0] if acceptable else ("OOS" if item.out_of_scope else "ABS")
+            )
+            stratum = (primary_disease, has_rf)
+            count_in_stratum = stratum_counts.get(stratum, 0)
+            # Phân tầng: xen kẽ test/dev trong cùng nhóm bệnh + red-flag
+            split = (
+                EvalSplit.DEV
+                if (count_in_stratum % 2 == 1 or (count_in_stratum == 0 and rng.random() < 0.4))
+                else EvalSplit.TEST
+            )
+            stratum_counts[stratum] = count_in_stratum + 1
+
+            while f"RNK-DRAFT-{next_index:03d}" in seen_ids:
+                next_index += 1
+            case_id = f"RNK-DRAFT-{next_index:03d}"
+
+            note_parts = [
+                f"model={model_name}",
+                f"prompt=gold_draft_ranking/{template.version}",
+                f"split_seed={split_seed}",
+            ]
+            if item.uncertain_note:
+                note_parts.append(f"uncertain={item.uncertain_note.strip()}")
+
+            case = RankingEvalCase(
+                case_id=case_id,
+                split=split,
+                source_id=source_id,
+                provenance=Provenance.AUTO_EXTRACTED,
+                review_status=ReviewStatus.PENDING,
+                dataset_version=dataset_version,
+                notes="; ".join(note_parts),
+                text=nfc_text,
+                acceptable_disease_ids=acceptable,
+                cant_miss_disease_ids=cant_miss,
+                expected_urgency=urgency,
+                expected_red_flags=item.expected_red_flags,
+                should_abstain=item.should_abstain,
+                out_of_scope=item.out_of_scope,
+                age_group=item.age_group,
+                risk_factors=item.risk_factors,
+            )
+            excluded.add(norm)
+            seen_ids.add(case_id)
+            new_cases.append(case)
+            next_index += 1
+
+        if not dry_run and new_cases:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with output_path.open("w", encoding="utf-8") as handle:
+                for case in (*existing_cases, *new_cases):
+                    handle.write(case.model_dump_json())
+                    handle.write("\n")
+
+    return [*existing_cases, *new_cases]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Điểm khởi chạy CLI sinh bản nháp gold set."""
     if hasattr(sys.stdout, "reconfigure"):
@@ -325,14 +564,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--set",
         dest="dataset",
-        choices=["ner"],
+        choices=["ner", "ranking"],
         default="ner",
         help="Loại gold set cần sinh nháp (mặc định: ner).",
     )
     parser.add_argument(
         "--output",
         type=Path,
-        default=Path("data/eval/gold_ner.jsonl"),
+        default=None,
         help="Đường dẫn tệp JSONL đầu ra.",
     )
     parser.add_argument(
@@ -373,10 +612,30 @@ def main(argv: Sequence[str] | None = None) -> int:
     raw_client = create_llm_client(settings)
     cached_client = CachedLLMClient(raw_client, cache_dir=settings.cache_dir / "llm")
 
+    if args.dataset == "ranking":
+        out_path = args.output or Path("data/eval/gold_ranking.jsonl")
+        cases = draft_ranking_gold(
+            client=cached_client,
+            seed_dir=seed_dir,
+            output_path=out_path,
+            target_count=args.target_count,
+            batch_size=args.batch_size,
+            split_seed=args.split_seed,
+            dry_run=args.dry_run,
+        )
+        rf_count = sum(1 for c in cases if c.expected_red_flags)
+        cm_count = sum(1 for c in cases if c.cant_miss_disease_ids)
+        print(
+            f"[OK] Tổng {len(cases)} ca ranking (red-flag={rf_count}, cant_miss={cm_count}) "
+            f"tại {out_path}"
+        )
+        return 0
+
+    out_path = args.output or Path("data/eval/gold_ner.jsonl")
     cases = draft_ner_gold(
         client=cached_client,
         seed_dir=seed_dir,
-        output_path=args.output,
+        output_path=out_path,
         target_count=args.target_count,
         batch_size=args.batch_size,
         split_seed=args.split_seed,
@@ -386,7 +645,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     out_of_cat = sum(1 for c in cases for m in c.mentions if m.out_of_catalog)
     print(
         f"[OK] Tổng {len(cases)} câu, {mention_count} mention "
-        f"(ngoài danh mục: {out_of_cat}) tại {args.output}"
+        f"(ngoài danh mục: {out_of_cat}) tại {out_path}"
     )
     return 0
 
