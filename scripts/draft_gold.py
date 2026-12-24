@@ -31,9 +31,14 @@ from medgraph.models.eval import (
     EvalSplit,
     NerEvalCase,
     NerMention,
+    QaEvalCase,
+    QaReferenceClaim,
     RankingEvalCase,
 )
+from medgraph.models.rag import INSUFFICIENT_EVIDENCE_MESSAGE
 from medgraph.models.schemas import EntityType, Provenance, ReviewStatus, Urgency
+from medgraph.rag.store import JsonlChunkStore
+from medgraph.rag.validity import is_chunk_valid
 from medgraph.safety.red_flags import load_red_flag_config
 
 DEFAULT_FOCUS_BATCHES: tuple[str, ...] = (
@@ -67,6 +72,47 @@ DEFAULT_RANKING_THEMES: tuple[str, ...] = (
     "(Xơ phổi vô căn J84.1, Viêm phổi quá mẫn J67.9, Bụi phổi silic J62.8, "
     "Cúm J10.1, COVID-19 U07.1)",
 )
+
+
+DEFAULT_QA_THEMES: tuple[str, ...] = (
+    "Câu hỏi trả lời được (answerable=true) về tiêu chuẩn chẩn đoán COPD "
+    "và chỉ số FEV1/FVC < 0,70 từ nguồn SRC:BYT_COPD_2023",
+    "Câu hỏi trả lời được (answerable=true) về dấu hiệu nặng và chỉ định "
+    "chuyển tuyến cấp cứu đợt cấp COPD từ nguồn SRC:BYT_COPD_2023",
+    "Câu hỏi kiểm tra cặp nguồn cũ/mới (superseded_source_id='SRC:BYT_COPD_2018'): "
+    "hỏi về tiêu chuẩn FEV1/FVC hoặc đánh giá mức độ tắc nghẽn mà bản 2018 và 2023 khác nhau",
+    "Câu hỏi KHÔNG trả lời được (answerable=false, expected_refusal_message='không đủ căn cứ') "
+    "về lao phổi, hen phế quản, viêm phổi, thuyên tắc phổi hoặc liều dùng thuốc",
+)
+
+
+class QaDraftClaim(BaseModel):
+    """Một nhận định tham chiếu nháp kèm chunk_id."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    text: str = Field(min_length=1)
+    supporting_chunk_ids: tuple[str, ...] = ()
+
+
+class QaDraftItem(BaseModel):
+    """Một câu hỏi QA nháp do LLM đề xuất."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    question: str = Field(min_length=1)
+    answerable: bool = True
+    reference_claims: tuple[QaDraftClaim, ...] = ()
+    source_id: str = "SRC:BYT_COPD_2023"
+    superseded_source_id: str | None = None
+
+
+class QaDraftBatch(BaseModel):
+    """Đầu ra có cấu trúc của prompt ``gold_draft_qa``."""
+
+    model_config = ConfigDict(frozen=True, extra="ignore")
+
+    cases: tuple[QaDraftItem, ...] = ()
 
 
 class RankingDraftItem(BaseModel):
@@ -553,6 +599,173 @@ def draft_ranking_gold(
     return [*existing_cases, *new_cases]
 
 
+def draft_qa_gold(
+    *,
+    client: LLMClient,
+    seed_dir: Path,
+    chunks_path: Path,
+    output_path: Path,
+    fixtures_dir: Path = Path("tests/fixtures"),
+    target_count: int = 34,
+    batch_size: int = 5,
+    split_seed: int = 42,
+    dataset_version: str = "1.0.0",
+    prompt_version: str = "v1",
+    dry_run: bool = False,
+) -> list[QaEvalCase]:
+    """Sinh bản nháp ``gold_qa.jsonl`` gắn chunk_id từ kho bằng chứng."""
+    bundle = read_seed(seed_dir, only=["sources"])
+    source_ids = frozenset(row.id for row in bundle.sources)
+    store = JsonlChunkStore(chunks_path)
+    all_chunks = store.list_chunks()
+    active_chunks = {c.chunk_id: c for c in all_chunks if is_chunk_valid(c)}
+    superseded_chunks = [c for c in all_chunks if not is_chunk_valid(c)]
+
+    active_json = json.dumps(
+        [
+            {
+                "chunk_id": c.chunk_id,
+                "source_id": c.source_id,
+                "section": c.section,
+                "text": c.text,
+            }
+            for c in active_chunks.values()
+        ],
+        ensure_ascii=False,
+    )
+    superseded_json = json.dumps(
+        [
+            {
+                "chunk_id": c.chunk_id,
+                "source_id": c.source_id,
+                "section": c.section,
+                "text": c.text,
+                "superseded_by": c.superseded_by,
+            }
+            for c in superseded_chunks
+        ],
+        ensure_ascii=False,
+    )
+
+    excluded = load_excluded_texts(fixtures_dir)
+    existing_cases: list[QaEvalCase] = []
+    if output_path.exists():
+        loaded, _ = load_eval_jsonl(output_path, EvalSetType.QA)
+        existing_cases = [c for c in loaded if isinstance(c, QaEvalCase)]
+
+    seen_ids = {c.case_id for c in existing_cases}
+    excluded.update(_normalize_key(c.question) for c in existing_cases)
+
+    template = PromptRegistry().get("gold_draft_qa", prompt_version)
+    model_name = client.model_for_tier(template.model_tier)
+    rng = random.Random(split_seed)
+    stratum_counts: dict[tuple[bool, bool], int] = {}
+
+    new_cases: list[QaEvalCase] = []
+    next_index = len(existing_cases) + 1
+    batch_idx = 0
+    max_rounds = 18
+
+    while len(existing_cases) + len(new_cases) < target_count and batch_idx < max_rounds:
+        focus_theme = DEFAULT_QA_THEMES[batch_idx % len(DEFAULT_QA_THEMES)]
+        batch_idx += 1
+        needed = min(batch_size, target_count - (len(existing_cases) + len(new_cases)))
+        sample_excluded = sorted(excluded)[:40]
+
+        prompt = template.render(
+            batch_size=str(max(needed, 4)),
+            focus_theme=focus_theme,
+            active_chunks_json=active_json,
+            superseded_chunks_json=superseded_json,
+            excluded_questions_json=json.dumps(sample_excluded, ensure_ascii=False),
+        )
+        try:
+            draft_batch = client.complete_structured(
+                prompt,
+                QaDraftBatch,
+                model_tier=template.model_tier,
+                temperature=0.4,
+                prompt_name=template.name,
+                prompt_version=template.version,
+            )
+        except LLMError as exc:
+            raise RuntimeError(f"Lỗi gọi LLM sinh nháp QA lượt {batch_idx}: {exc}") from exc
+
+        for item in draft_batch.cases:
+            if len(existing_cases) + len(new_cases) >= target_count:
+                break
+            nfc_q = unicodedata.normalize("NFC", item.question).strip()
+            norm = _normalize_key(nfc_q)
+            if not nfc_q or norm in excluded:
+                continue
+
+            valid_claims: list[QaReferenceClaim] = []
+            if item.answerable:
+                for cl in item.reference_claims:
+                    cids = tuple(cid for cid in cl.supporting_chunk_ids if cid in active_chunks)
+                    if cids and cl.text.strip():
+                        valid_claims.append(
+                            QaReferenceClaim(
+                                text=unicodedata.normalize("NFC", cl.text).strip(),
+                                supporting_chunk_ids=cids,
+                            )
+                        )
+                if not valid_claims:
+                    continue
+
+            source_id = item.source_id if item.source_id in source_ids else "SRC:MANUAL_CURATION"
+            sup_id = (
+                item.superseded_source_id
+                if item.superseded_source_id and item.superseded_source_id in source_ids
+                else None
+            )
+            stratum = (item.answerable, sup_id is not None)
+            cnt = stratum_counts.get(stratum, 0)
+            split = (
+                EvalSplit.DEV
+                if (cnt % 2 == 1 or (cnt == 0 and rng.random() < 0.4))
+                else EvalSplit.TEST
+            )
+            stratum_counts[stratum] = cnt + 1
+
+            while f"QA-DRAFT-{next_index:03d}" in seen_ids:
+                next_index += 1
+            case_id = f"QA-DRAFT-{next_index:03d}"
+
+            case = QaEvalCase(
+                case_id=case_id,
+                split=split,
+                source_id=source_id,
+                provenance=Provenance.AUTO_EXTRACTED,
+                review_status=ReviewStatus.PENDING,
+                dataset_version=dataset_version,
+                notes=(
+                    f"model={model_name}; prompt=gold_draft_qa/{template.version}; "
+                    f"split_seed={split_seed}"
+                ),
+                question=nfc_q,
+                answerable=item.answerable,
+                reference_claims=tuple(valid_claims),
+                expected_refusal_message=(
+                    None if item.answerable else INSUFFICIENT_EVIDENCE_MESSAGE
+                ),
+                superseded_source_id=sup_id,
+            )
+            excluded.add(norm)
+            seen_ids.add(case_id)
+            new_cases.append(case)
+            next_index += 1
+
+        if not dry_run and new_cases:
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with output_path.open("w", encoding="utf-8") as handle:
+                for case in (*existing_cases, *new_cases):
+                    handle.write(case.model_dump_json())
+                    handle.write("\n")
+
+    return [*existing_cases, *new_cases]
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     """Điểm khởi chạy CLI sinh bản nháp gold set."""
     if hasattr(sys.stdout, "reconfigure"):
@@ -564,9 +777,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument(
         "--set",
         dest="dataset",
-        choices=["ner", "ranking"],
+        choices=["ner", "ranking", "qa"],
         default="ner",
         help="Loại gold set cần sinh nháp (mặc định: ner).",
+    )
+    parser.add_argument(
+        "--chunks",
+        type=Path,
+        default=Path(".cache/rag/chunks.jsonl"),
+        help="Đường dẫn kho chunk JSONL cho tập QA.",
     )
     parser.add_argument(
         "--output",
@@ -611,6 +830,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     seed_dir = args.seed_dir or settings.seed_dir
     raw_client = create_llm_client(settings)
     cached_client = CachedLLMClient(raw_client, cache_dir=settings.cache_dir / "llm")
+
+    if args.dataset == "qa":
+        out_path = args.output or Path("data/eval/gold_qa.jsonl")
+        cases = draft_qa_gold(
+            client=cached_client,
+            seed_dir=seed_dir,
+            chunks_path=args.chunks,
+            output_path=out_path,
+            target_count=args.target_count,
+            batch_size=args.batch_size,
+            split_seed=args.split_seed,
+            dry_run=args.dry_run,
+        )
+        unans = sum(1 for c in cases if not c.answerable)
+        sup_cnt = sum(1 for c in cases if c.superseded_source_id is not None)
+        print(
+            f"[OK] Tổng {len(cases)} câu QA (unanswerable={unans}, superseded_check={sup_cnt}) "
+            f"tại {out_path}"
+        )
+        return 0
 
     if args.dataset == "ranking":
         out_path = args.output or Path("data/eval/gold_ranking.jsonl")
