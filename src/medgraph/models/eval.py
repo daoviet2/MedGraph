@@ -5,7 +5,7 @@ from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from medgraph.models.schemas import EntityType, Provenance, ReviewStatus, Urgency
+from medgraph.models.schemas import EntityType, Provenance, Result, ReviewStatus, Urgency
 
 
 def _normalize_nfc(value: str) -> str:
@@ -314,3 +314,55 @@ class EvalSetStats(BaseModel):
     by_split: dict[str, int] = Field(default_factory=dict)
     by_review_status: dict[str, int] = Field(default_factory=dict)
     by_category: dict[str, int] = Field(default_factory=dict)
+
+
+class MetricScore(BaseModel):
+    """Một chỉ số đánh giá kèm tử số, mẫu số và khoảng tin cậy bootstrap."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    value: float = Field(description="Giá trị chỉ số (0.0 nếu mẫu số bằng 0)")
+    numerator: float = Field(description="Tử số (số ca/mục đạt hoặc tổng điểm)")
+    denominator: int = Field(ge=0, description="Mẫu số công khai (gồm cả ca abstain và ca lỗi)")
+    ci_low: float | None = Field(default=None, description="Cận dưới khoảng tin cậy bootstrap")
+    ci_high: float | None = Field(default=None, description="Cận trên khoảng tin cậy bootstrap")
+
+
+class EvalCaseRecord(BaseModel):
+    """Bản ghi kết quả từng ca do runner ghi ra JSONL."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: str = Field(min_length=1)
+    system_name: str = Field(min_length=1)
+    dataset: EvalSetType
+    case_id: str = Field(min_length=1)
+    split: EvalSplit
+    commit_sha: str = Field(min_length=1)
+    config_hash: str = Field(min_length=1)
+    model_name: str = Field(min_length=1)
+    prompt_versions: dict[str, str] = Field(default_factory=dict)
+    latency_ms: float = Field(ge=0.0)
+    llm_calls: int = Field(ge=0, default=0)
+    error: str | None = None
+    result: Result | None = None
+
+
+class EvalRunReport(BaseModel):
+    """Báo cáo tổng hợp một lần chạy đánh giá trên một tập case."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    run_id: str = Field(min_length=1)
+    system_name: str = Field(min_length=1)
+    dataset: EvalSetType
+    commit_sha: str = Field(min_length=1)
+    config_hash: str = Field(min_length=1)
+    model_name: str = Field(min_length=1)
+    total_cases: int = Field(ge=0)
+    error_cases: int = Field(ge=0)
+    abstained_cases: int = Field(ge=0)
+    total_llm_calls: int = Field(ge=0)
+    mean_latency_ms: float = Field(ge=0.0)
+    bootstrap_seed: int = 42
+    metrics: dict[str, MetricScore] = Field(default_factory=dict)
